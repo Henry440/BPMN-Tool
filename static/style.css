@@ -25,7 +25,7 @@ html, body {
 }
 body { display: flex; flex-direction: column; }
 
-/* ---------- Leisten ---------- */
+/* ---------- Kopfzeile und Werkzeugleiste ---------- */
 #topbar {
   display: flex; align-items: center; gap: 8px;
   padding: 8px 10px; padding-top: calc(8px + env(safe-area-inset-top));
@@ -45,10 +45,6 @@ body { display: flex; flex-direction: column; }
 }
 #status.dirty::before { background: #e0a85c; }
 #status.bad::before { background: #ff8a80; }
-@media (max-width: 600px) {
-  #status { font-size: 0; }
-  #status::before { display: inline-block; }
-}
 
 button {
   background: var(--bg3); color: var(--text);
@@ -69,8 +65,18 @@ button:disabled { opacity: .35; cursor: default; }
 #toolbar::-webkit-scrollbar { display: none; }
 #toolbar button { white-space: nowrap; flex: 0 0 auto; }
 
-/* ---------- Zeichenfläche ---------- */
-#stage { position: relative; flex: 1; min-height: 0; }
+/* ---------- Arbeitsbereich: Elemente | Zeichenfläche | Eigenschaften ---------- */
+#workspace { flex: 1; min-height: 0; display: flex; }
+
+#elements {
+  flex: 0 0 76px; overflow-y: auto; overflow-x: hidden;
+  background: var(--bg2); border-right: 1px solid var(--line);
+  padding: 6px 4px; scrollbar-width: thin;
+  -webkit-user-select: none; user-select: none;
+}
+body.ov #elements { opacity: .35; pointer-events: none; }
+
+#stage { position: relative; flex: 1; min-width: 0; min-height: 0; }
 #canvas { width: 100%; height: 100%; display: block; touch-action: none; background: var(--bg); }
 #levelbadge {
   position: absolute; left: 10px; top: 10px; pointer-events: none;
@@ -81,6 +87,38 @@ button:disabled { opacity: .35; cursor: default; }
   font-size: 13px; color: var(--muted); pointer-events: none;
 }
 
+#panel {
+  background: var(--bg2); overflow-y: auto; padding: 12px;
+  -webkit-user-select: auto; user-select: auto;
+}
+#p-empty { margin: 6px 2px; font-size: 14px; line-height: 1.5; color: var(--muted); }
+#panel:not(.empty) #p-empty { display: none; }
+#panel.empty #p-form { display: none; }
+
+/* Handy: Elemente als schmale Leiste, Eigenschaften als Blatt von unten */
+@media (max-width: 799px) {
+  #panel {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 10;
+    max-height: 55%; border-top: 1px solid var(--line);
+    padding-bottom: calc(12px + env(safe-area-inset-bottom));
+  }
+  #panel.empty { display: none; }
+  #status { font-size: 0; }
+  #status::before { display: inline-block; }
+  .pal-group h4 { font-size: 9px; margin: 8px 0 4px; text-align: center; }
+  .pal-grid { grid-template-columns: 1fr; gap: 4px; }
+  .pal-item { min-height: 62px; padding: 5px 2px; font-size: 10px; }
+  .pal-prev { width: 44px; height: 32px; }
+}
+
+/* Desktop: beide Leisten dauerhaft sichtbar */
+@media (min-width: 800px) {
+  #elements { flex-basis: 232px; padding: 8px; }
+  #panel { flex: 0 0 340px; border-left: 1px solid var(--line); }
+  #btn-edit, #f-done { display: none; }
+}
+
+/* ---------- Formen ---------- */
 .node { cursor: grab; }
 .node .shape { stroke: var(--text); stroke-width: 1.6; fill: var(--blue); stroke-linejoin: round; }
 .node.green .shape { fill: var(--green); }
@@ -111,13 +149,17 @@ button:disabled { opacity: .35; cursor: default; }
 .node .ico.solid { fill: var(--text); }
 .node .ico.knock { stroke: var(--bg); }
 .node .ico.heavy { stroke-width: 3; }
-.node .ico.fillme { fill: var(--text); stroke: none; }
 
 .node.note .shape { fill: none; }
 .node.lane .lanebody { fill: rgba(95, 212, 160, .035); pointer-events: stroke; stroke-width: 1.4; }
 .node.lane .lanehead { stroke-width: 1.4; }
-.node.in .shape { stroke-dasharray: 6 3; fill: var(--gray); }
-.node.out .shape { fill: var(--green); }
+.node.in .shape { stroke-dasharray: 6 3; }
+
+/* Gesamtansicht: aufgeklappte Bausteine als Rahmen */
+.node.group .groupbox { stroke-dasharray: 8 4; fill-opacity: .45; stroke-width: 1.4; }
+.node .grouptitle { text-anchor: start; font-weight: 600; font-size: 15px; }
+.node .grouplevel { text-anchor: end; }
+#world.overview .node { cursor: pointer; }
 
 .node .badge circle { fill: #1f6b52; stroke: var(--text); stroke-width: 1; }
 .node .badge text { font-size: 11px; font-weight: 600; }
@@ -136,17 +178,17 @@ button:disabled { opacity: .35; cursor: default; }
   paint-order: stroke; stroke: var(--bg); stroke-width: 6px; stroke-linejoin: round;
 }
 
-/* ---------- Panels ---------- */
+/* ---------- Formulare ---------- */
 .sheet {
-  position: fixed; left: 0; right: 0; bottom: 0; z-index: 10;
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 20;
   background: var(--bg2); border-top: 1px solid var(--line);
   padding: 12px; padding-bottom: calc(12px + env(safe-area-inset-bottom));
   max-height: 62%; overflow-y: auto;
   -webkit-user-select: auto; user-select: auto;
 }
 .sheet.hidden { display: none; }
-.sheet h3 { margin: 4px 0 10px; font-size: 16px; }
-.sheet label { display: block; margin-bottom: 10px; font-size: 13px; color: var(--muted); }
+h3 { margin: 4px 0 10px; font-size: 16px; }
+label { display: block; margin-bottom: 10px; font-size: 13px; color: var(--muted); }
 input, textarea, select {
   width: 100%; margin-top: 4px; padding: 10px;
   background: var(--bg); color: var(--text);
@@ -157,7 +199,7 @@ input, textarea, select {
 .row.wrap { flex-wrap: wrap; }
 .row input { flex: 1; margin-top: 0; }
 .two { display: flex; gap: 8px; }
-.two label { flex: 1; }
+.two label { flex: 1; min-width: 0; }
 #f-rev { margin-bottom: 10px; }
 .note-small { margin: 0 0 10px; font-size: 12px; color: var(--muted); }
 
@@ -170,22 +212,26 @@ input, textarea, select {
 #v-list .btns { display: flex; gap: 6px; flex: 0 0 auto; }
 #v-list button { min-height: 36px; padding: 6px 10px; }
 
-/* ---------- Elementauswahl ---------- */
-.pal-group h4 { margin: 10px 0 6px; font-size: 13px; color: var(--muted); font-weight: 600; }
-.pal-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(88px, 1fr)); gap: 8px; }
-.pal-item {
-  display: flex; flex-direction: column; align-items: center; justify-content: flex-start;
-  gap: 4px; padding: 8px 4px; min-height: 84px; font-size: 12px; line-height: 1.2; text-align: center;
-}
-.pal-prev { width: 64px; height: 44px; flex: 0 0 auto; }
-.pal-prev .shape, .pal-prev .ico { vector-effect: non-scaling-stroke; }
-#pal-close { margin-top: 12px; }
-
 @media (min-width: 800px) {
   .sheet {
     left: auto; width: 380px; top: 0; max-height: none;
     border-top: none; border-left: 1px solid var(--line);
   }
-  /* Seitenleiste offen: Zeichenfläche rückt nach links, nichts wird verdeckt */
-  body.side-open { padding-right: 380px; }
 }
+
+/* ---------- Elementspalte ---------- */
+.pal-group h4 { margin: 10px 0 6px; font-size: 12px; color: var(--muted); font-weight: 600; }
+.pal-group:first-child h4 { margin-top: 2px; }
+.pal-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
+.pal-item {
+  display: flex; flex-direction: column; align-items: center; justify-content: flex-start;
+  gap: 4px; padding: 7px 3px; min-height: 76px; font-size: 12px; line-height: 1.2; text-align: center;
+  touch-action: pan-y;
+}
+.pal-prev { width: 64px; height: 44px; flex: 0 0 auto; }
+.pal-prev .shape, .pal-prev .ico { vector-effect: non-scaling-stroke; }
+.pal-ghost {
+  position: fixed; z-index: 50; width: 72px; pointer-events: none; opacity: .9;
+  transform: translate(-50%, -50%);
+}
+.pal-ghost svg { width: 72px; height: 50px; }

@@ -39,7 +39,19 @@ exportieren und wieder importieren. Dort gibt es auch „Beispiel laden“.
 - Löschst du eine Verbindung oben, verschwindet der Eingang unten samt seiner Anschlüsse.
   Löschst du einen Ausgang unten, bleibt die Verbindung oben bestehen und hängt am Baustein.
 
-## BPMN-Elemente („⊕ BPMN“)
+## Oberfläche
+
+- **Links** (dauerhaft): alle Elemente zum Anlegen. Antippen legt ein Element in die Mitte,
+  per Maus lässt es sich direkt auf die Fläche ziehen. In einer Unterebene steht dort auch „Ausgang“.
+- **Rechts** (dauerhaft): das Bearbeitungsmenü des angeklickten Elements oder der Verbindung.
+  Änderungen gelten sofort. Ohne Auswahl steht dort ein Hinweis.
+- Auf dem Handy ist links ein schmaler Streifen, das Bearbeitungsmenü kommt als Blatt von unten.
+- **⤢ Alles aufklappen**: Gesamtansicht. Alle Bausteine mit Unterebene werden zu Containern
+  aufgefaltet, mit Eingängen, Schritten und Ausgängen darin. Die Pfeile laufen vom Ausgang zum
+  Eingang des nächsten Bausteins. Nur Ansicht: ein Klick auf ein Element springt in dessen Ebene.
+  Beenden mit „✕ Gesamtansicht beenden“ oder Esc.
+
+## BPMN-Elemente (linke Spalte)
 
 | Gruppe | Elemente |
 | --- | --- |
@@ -61,11 +73,11 @@ exportieren und wieder importieren. Dort gibt es auch „Beispiel laden“.
 
 | Aktion | Maus | Touch |
 | --- | --- | --- |
-| Element anlegen | Buttons oben | Buttons oben |
+| Element anlegen | linke Spalte: klicken oder auf die Fläche ziehen | antippen |
 | Verschieben | Ziehen | Ziehen |
 | Größe ändern | grüner Griff unten rechts (bei Auswahl) | dito |
 | Verbinden | „Verbinden“, dann Start und Ziel antippen | dito |
-| Bearbeiten | Rechtsklick, Taste E oder „Bearbeiten“ | langes Drücken oder „Bearbeiten“ |
+| Bearbeiten | Element anklicken, rechte Leiste | langes Drücken oder „Bearbeiten“ |
 | Unterebene öffnen | Doppelklick oder „Öffnen“ | Doppeltippen oder „Öffnen“ |
 | Eine Ebene hoch | Pfeil oben links oder Pfad (Breadcrumb) | dito |
 | Ansicht verschieben / zoomen | Hintergrund ziehen / Mausrad | ziehen / Pinch |

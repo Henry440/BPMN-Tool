@@ -36,6 +36,7 @@ const SHAPES = {
   lane:        { label: "Bahn / Pool",               w: 640, h: 200, color: "blue",   title: "Bereich" },
   out:         { label: "Ausgang (nach oben)",       w: 170, h: 50,  color: "green",  title: "Ausgang" },
   in:          { label: "Eingang",                   w: 170, h: 56,  color: "gray",   title: "Eingang",          fixed: true },
+  group:       { label: "Gruppe",                    w: 200, h: 120, color: "blue",   title: "Gruppe",           fixed: true },  // nur Gesamtansicht
 };
 
 const SHAPE_GROUPS = [
@@ -97,6 +98,13 @@ let undoStack = [];
 let dirty = false;
 let saveTimer = null;
 let resizing = null;
+let overview = false;        // Gesamtansicht (alle Ebenen aufgeklappt, nur Ansicht)
+let overviewData = null;
+let palState = null;         // Palette wird neu gebaut, wenn sich "in einer Unterebene?" ändert
+let palSuppress = false;
+
+const isWide = () => window.innerWidth >= 800;
+const EMPTY_TEXT = "Wähle ein Element oder eine Verbindung aus, um es hier zu bearbeiten.";
 
 const uid = () => "n" + Math.random().toString(36).slice(2, 10);
 const snap = (v) => Math.round(v / SNAP) * SNAP;
@@ -313,13 +321,14 @@ function inputNode(eid) {
   };
 }
 
-function inputsHere() {
-  if (level === null) return [];
-  const b = realNode(level);
+function inputsFor(levelId) {
+  if (levelId === null) return [];
+  const b = realNode(levelId);
   if (!b) return [];
-  return doc.edges.filter((e) => e.to === level && e.parent === b.parent)
+  return doc.edges.filter((e) => e.to === levelId && e.parent === b.parent)
     .map((e) => inputNode(e.id)).filter(Boolean);
 }
+const inputsHere = () => inputsFor(level);
 const itemsHere = () => nodesHere().concat(inputsHere());
 
 // ---------- Verbindungen: Seiten, Abstände, Routing ----------
@@ -333,12 +342,14 @@ function anchor(n, side, off) {
   }
 }
 
-function planEdges(list) {
+function planEdges(list, resolve) {
   const used = new Set();
   const plans = [];
 
   for (const e of list) {
-    const a = nodeById(e.from), b = nodeById(e.to);
+    let a, b;
+    if (resolve) { const r = resolve(e); if (!r) continue; a = r[0]; b = r[1]; }
+    else { a = nodeById(e.from); b = nodeById(e.to); }
     if (!a || !b) continue;
     const dx = b.x + b.w / 2 - (a.x + a.w / 2);
     const dy = b.y + b.h / 2 - (a.y + a.h / 2);
@@ -354,7 +365,7 @@ function planEdges(list) {
       else       { s1 = dx >= 0 ? "r" : "l"; s2 = dy >= 0 ? "t" : "b"; }
     }
     // Ausgang eines Bausteins: rechts austreten, auf der Höhe seines Platzes
-    if (e.fp && a.shape !== "in") {
+    if (e.fp && !resolve && a.shape !== "in") {
       const ports = portsOf(a);
       const idx = ports.findIndex((p) => p.id === e.fp);
       if (idx >= 0) {
@@ -363,6 +374,7 @@ function planEdges(list) {
         s1 = "r"; s2 = OPPOSITE[s1];
       }
     }
+    if (resolve && a.shape === "out" && !e.sp) { s1 = "r"; s2 = OPPOSITE[s1]; }   // gesamt: vom Ausgang nach rechts
     if (e.sp) { s1 = e.sp; if (!e.tp) s2 = OPPOSITE[s1]; }
     if (e.tp) s2 = e.tp;
     used.add(a.id + s1);
@@ -547,6 +559,9 @@ function buildShape(g, n) {
     case "note":
       P("path", { d: `M14 0 H0 V${h} H14` });
       break;
+    case "group":
+      P("rect", { width: w, height: h, rx: 14 }, "groupbox");
+      break;
     case "lane":
       P("rect", { width: w, height: h }, "lanebody");
       P("rect", { width: 36, height: h }, "lanehead");
@@ -564,6 +579,11 @@ function drawLabel(g, n) {
   const sh = SHAPES[n.shape];
   const T = (x, y, text, cls) => { const t = el("text", { x, y, class: cls || "" }, g); t.textContent = text; return t; };
 
+  if (n.shape === "group") {
+    T(16, 20, clip(n.title, Math.max(6, Math.floor((n.w - 110) / 8))), "grouptitle");
+    T(n.w - 14, 20, "Ebene " + (n.depth || 1), "sub grouplevel");
+    return;
+  }
   if (n.shape === "lane") {
     const t = el("text", { class: "lanetitle", transform: `translate(18 ${n.h / 2}) rotate(-90)` }, g);
     t.textContent = clip(n.title, Math.max(4, Math.floor((n.h - 20) / 8)));
@@ -592,6 +612,8 @@ function drawLabel(g, n) {
 }
 
 function render() {
+  if (overview) { renderOverview(); return; }
+  syncPalette();
   if (selected) {
     const ok = selected.type === "node" ? !!realNode(selected.id)
       : selected.type === "edge" ? doc.edges.some((e) => e.id === selected.id)
@@ -635,13 +657,18 @@ function redrawEdges() {
 
 function updateToolbar() {
   const selNode = selected && selected.type === "node" ? realNode(selected.id) : null;
-  $("btn-up").disabled = level === null;
-  $("btn-undo").disabled = undoStack.length === 0;
-  $("btn-open").disabled = !(selNode && OPENABLE.has(selNode.shape));
-  $("btn-edit").disabled = !(selected && selected.type !== "input");
-  $("btn-del").disabled = !(selected && selected.type !== "input");
-  $("btn-out").hidden = level === null;
-  $("btn-link").classList.toggle("active", linkMode);
+  const editable = !overview && selected && selected.type !== "input";
+  $("btn-up").disabled = overview || level === null;
+  $("btn-undo").disabled = overview || undoStack.length === 0;
+  $("btn-link").disabled = overview;
+  $("btn-open").disabled = overview || !(selNode && OPENABLE.has(selNode.shape));
+  $("btn-edit").disabled = !editable;
+  $("btn-del").disabled = !editable;
+  $("btn-link").classList.toggle("active", linkMode && !overview);
+  $("btn-all").classList.toggle("active", overview);
+  $("btn-all").textContent = overview ? "✕ Gesamtansicht beenden" : "⤢ Alles aufklappen";
+  document.body.classList.toggle("ov", overview);
+  world.classList.toggle("overview", overview);
 }
 
 function select(sel) {
@@ -653,10 +680,11 @@ function select(sel) {
   });
   document.querySelectorAll(".edge").forEach((g) => g.classList.toggle("selected", isSel("edge", g.dataset.id)));
   updateToolbar();
-  // Ist das Bearbeiten-Fenster offen, folgt es der Auswahl
-  if (editing) {
+  // Breit: die rechte Leiste zeigt immer die Auswahl. Handy: nur, wenn das Blatt schon offen ist.
+  if (isWide() || editing) {
     if (sel && sel.type !== "input") openPanel(sel, false);
-    else closePanel();
+    else closePanel(sel && sel.type === "input"
+      ? "Eingang aus der oberen Ebene. Name und Quelle bearbeitest du an der Verbindung dort." : undefined);
   }
 }
 
@@ -702,12 +730,13 @@ function drawEdge(pl) {
   const line = el("path", { class: "line", d }, g);
   if (kind === "seq") line.setAttribute("marker-end", "url(#arrow)");
   if (kind === "msg") { line.setAttribute("marker-end", "url(#arrow-open)"); line.setAttribute("marker-start", "url(#dot-open)"); }
-  const hit = el("path", { class: "hit", d }, g);
+  const hit = overview ? null : el("path", { class: "hit", d }, g);
   const text = edgeText(e);
   if (text) {
     const lp = labelPoint(pts, text.length);
     el("text", { x: lp.x, y: lp.y, "text-anchor": "middle", "dominant-baseline": "central" }, g).textContent = text;
   }
+  if (!hit) return;
   hit.addEventListener("pointerdown", (ev) => {
     ev.stopPropagation();
     select({ type: "edge", id: e.id });
@@ -765,7 +794,7 @@ function toWorld(cx, cy) {
 }
 
 function zoomAt(cx, cy, k) {
-  k = Math.min(3, Math.max(0.2, k));
+  k = Math.min(3, Math.max(0.05, k));
   const r = svg.getBoundingClientRect();
   const wx = (cx - r.left - view.x) / view.k;
   const wy = (cy - r.top - view.y) / view.k;
@@ -947,8 +976,14 @@ function endPointer(ev) {
   const had = pointers.delete(ev.pointerId);
   if (pointers.size < 2) pinch = null;
   if (ev.type === "pointerup" && had && pan && !pan.moved) {
-    select(null);
-    if (linkFrom) { linkFrom = null; linkPort = null; render(); }
+    if (overview) {
+      const t = document.elementFromPoint(ev.clientX, ev.clientY);
+      const g = t && t.closest ? t.closest(".node") : null;
+      if (g) jumpTo(g.dataset.id);
+    } else {
+      select(null);
+      if (linkFrom) { linkFrom = null; linkPort = null; render(); }
+    }
   }
   if (pointers.size === 0) pan = null;
 }
@@ -982,8 +1017,17 @@ function openNode(id) {
 }
 
 function fit() {
-  const list = itemsHere();
   const r = svg.getBoundingClientRect();
+  if (overview && overviewData) {
+    const k = Math.min(1.3, Math.max(0.05,
+      Math.min((r.width - 60) / overviewData.w, (r.height - 90) / overviewData.h)));
+    view.k = k;
+    view.x = (r.width - overviewData.w * k) / 2;
+    view.y = (r.height - overviewData.h * k) / 2 + 14;
+    applyView();
+    return;
+  }
+  const list = itemsHere();
   if (!list.length || !r.width) {
     view = { x: 40, y: 50, k: 1 };
     applyView();
@@ -1003,11 +1047,12 @@ function fit() {
 
 // ---------- Elemente anlegen ----------
 
-function addNode(shape, kind = "none") {
+function addNode(shape, kind = "none", at) {
+  if (overview) return;
   pushUndo();
   const d = SHAPES[shape];
   const r = svg.getBoundingClientRect();
-  const c = toWorld(r.left + r.width / 2, r.top + r.height * (r.width < 800 ? 0.3 : 0.5));
+  const c = at || toWorld(r.left + r.width / 2, r.top + r.height * (isWide() ? 0.5 : 0.3));
   let x = snap(c.x - d.w / 2), y = snap(c.y - d.h / 2);
   const taken = itemsHere();
   while (taken.some((o) => o.x === x && o.y === y)) { x += 20; y += 20; }
@@ -1022,9 +1067,7 @@ function addNode(shape, kind = "none") {
   openPanel(selected);
 }
 
-$("btn-add").onclick = () => addNode("rect");
-$("btn-dec").onclick = () => addNode("diamond");
-$("btn-out").onclick = () => addNode("out");
+$("btn-all").onclick = () => setOverview(!overview);
 $("btn-link").onclick = () => { linkMode = !linkMode; linkFrom = null; linkPort = null; render(); };
 $("btn-edit").onclick = () => { if (selected && selected.type !== "input") openPanel(selected); };
 $("btn-open").onclick = () => { if (selected && selected.type === "node") openNode(selected.id); };
@@ -1059,7 +1102,7 @@ $("btn-del").onclick = () => {
   render();
 };
 
-// ---------- Elementauswahl (BPMN) ----------
+// ---------- Elementspalte (links, immer sichtbar) ----------
 
 function previewSvg(shape, kind) {
   const d = SHAPES[shape];
@@ -1072,57 +1115,78 @@ function previewSvg(shape, kind) {
   return s;
 }
 
+// Mit der Maus lässt sich ein Element auf die Zeichenfläche ziehen; ein Klick legt es in der Mitte ab.
+function palItem(shape, kind, label) {
+  const b = document.createElement("button");
+  b.className = "pal-item";
+  b.title = label;
+  b.appendChild(previewSvg(shape, kind));
+  const t = document.createElement("span");
+  t.textContent = label;
+  b.appendChild(t);
+
+  b.addEventListener("pointerdown", (ev) => {
+    if (ev.pointerType !== "mouse" || ev.button !== 0 || overview) return;
+    const start = { x: ev.clientX, y: ev.clientY };
+    let ghost = null, moved = false;
+    const move = (e) => {
+      if (!moved && Math.hypot(e.clientX - start.x, e.clientY - start.y) < 6) return;
+      moved = true;
+      if (!ghost) {
+        ghost = document.createElement("div");
+        ghost.className = "pal-ghost";
+        ghost.appendChild(previewSvg(shape, kind));
+        document.body.appendChild(ghost);
+      }
+      ghost.style.left = e.clientX + "px";
+      ghost.style.top = e.clientY + "px";
+    };
+    const up = (e) => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      if (ghost) ghost.remove();
+      if (!moved) return;
+      palSuppress = true;
+      setTimeout(() => { palSuppress = false; }, 0);
+      const r = svg.getBoundingClientRect();
+      if (e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom) {
+        addNode(shape, kind, toWorld(e.clientX, e.clientY));
+      }
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+  });
+  b.onclick = () => { if (!palSuppress) addNode(shape, kind); };
+  return b;
+}
+
 function buildPalette() {
   const body = $("pal-body");
   body.replaceChildren();
-  for (const [group, items] of PALETTE) {
+  const groups = PALETTE.slice();
+  if (level !== null) groups.push(["Ausgang dieser Ebene", [["out", "none", "Ausgang"]]]);
+  for (const [group, items] of groups) {
     const sec = document.createElement("div");
     sec.className = "pal-group";
     const h = document.createElement("h4");
     h.textContent = group;
     const grid = document.createElement("div");
     grid.className = "pal-grid";
-    for (const [shape, kind, label] of items) {
-      const b = document.createElement("button");
-      b.className = "pal-item";
-      b.appendChild(previewSvg(shape, kind));
-      const t = document.createElement("span");
-      t.textContent = label;
-      b.appendChild(t);
-      b.onclick = () => { closeSheets(); addNode(shape, kind); };
-      grid.appendChild(b);
-    }
-    sec.append(h, grid);
-    body.appendChild(sec);
-  }
-  if (level !== null) {
-    const sec = document.createElement("div");
-    sec.className = "pal-group";
-    const h = document.createElement("h4");
-    h.textContent = "Ausgang dieser Ebene";
-    const grid = document.createElement("div");
-    grid.className = "pal-grid";
-    const b = document.createElement("button");
-    b.className = "pal-item";
-    b.appendChild(previewSvg("out", "none"));
-    const t = document.createElement("span");
-    t.textContent = "Ausgang";
-    b.appendChild(t);
-    b.onclick = () => { closeSheets(); addNode("out"); };
-    grid.appendChild(b);
+    for (const [shape, kind, label] of items) grid.appendChild(palItem(shape, kind, label));
     sec.append(h, grid);
     body.appendChild(sec);
   }
 }
 
+function syncPalette() {
+  const inSub = level !== null;
+  if (inSub !== palState) { palState = inSub; buildPalette(); }
+}
+
+// Auf dem Handy soll ein offenes Bearbeiten-Blatt nicht über dem Menü liegen
 function closeSheets() {
-  closePanel();
-  $("palette").classList.add("hidden");
-  $("menu").classList.add("hidden");
+  if (!isWide()) closePanel();
 }
-
-$("btn-bpmn").onclick = () => { closeSheets(); buildPalette(); $("palette").classList.remove("hidden"); };
-$("pal-close").onclick = () => $("palette").classList.add("hidden");
 
 // ---------- Eigenschaften-Panel (Änderungen gelten sofort) ----------
 
@@ -1165,7 +1229,6 @@ function openPanel(sel, focus = true) {
     panelPushed = false;
   }
   editing = sel;
-  $("palette").classList.add("hidden");
   $("menu").classList.add("hidden");
   $("p-head").textContent = isNode ? "Baustein" : "Verbindung";
   $("l-title").textContent = isNode ? "Titel" : "Beschriftung";
@@ -1186,17 +1249,17 @@ function openPanel(sel, focus = true) {
     $("f-sp").value = obj.sp || "";
     $("f-tp").value = obj.tp || "";
   }
-  $("panel").classList.remove("hidden");
+  $("panel").classList.remove("empty");
   revealBehindPanel(sel);
   if (focus) setTimeout(() => { $("f-title").focus(); $("f-title").select(); }, 0);
 }
 
 // Das bearbeitete Element soll nicht hinter dem Fenster liegen: Ansicht bei Bedarf verschieben
 function revealBehindPanel(sel) {
-  if (sel.type !== "node") return;
+  if (sel.type !== "node" || isWide()) return;   // breit: Leiste liegt neben der Fläche
   const n = realNode(sel.id);
   if (!n) return;
-  const wide = window.innerWidth >= 800;
+  const wide = false;
   const pr = $("panel").getBoundingClientRect();
   const cr = svg.getBoundingClientRect();
   const right = wide ? Math.min(cr.right, pr.left) : cr.right;     // Seitenleiste: rechter Rand
@@ -1212,8 +1275,9 @@ function revealBehindPanel(sel) {
   if (dx || dy) { view.x += dx; view.y += dy; applyView(); }
 }
 
-function closePanel() {
-  $("panel").classList.add("hidden");
+function closePanel(message) {
+  $("panel").classList.add("empty");
+  $("p-empty").textContent = message || EMPTY_TEXT;
   editing = null;
 }
 
@@ -1257,7 +1321,9 @@ function onPanelChange() {
 ["f-title", "f-desc"].forEach((id) => $(id).addEventListener("input", onPanelChange));
 ["f-shape", "f-kind", "f-color", "f-ekind", "f-sp", "f-tp"].forEach((id) => $(id).addEventListener("change", onPanelChange));
 $("f-done").onclick = closePanel;
-$("f-title").addEventListener("keydown", (ev) => { if (ev.key === "Enter") closePanel(); });
+$("f-title").addEventListener("keydown", (ev) => {
+  if (ev.key === "Enter") { if (isWide()) $("f-title").blur(); else closePanel(); }
+});
 
 $("f-rev").onclick = () => {
   if (!editing || editing.type !== "edge") return;
@@ -1277,13 +1343,14 @@ $("f-rev").onclick = () => {
 
 window.addEventListener("keydown", (ev) => {
   if (ev.key === "Escape") {
-    if (!$("panel").classList.contains("hidden")) closePanel();
-    else if (!$("palette").classList.contains("hidden")) $("palette").classList.add("hidden");
+    if (overview) setOverview(false);
     else if (!$("menu").classList.contains("hidden")) $("menu").classList.add("hidden");
+    else if (!$("panel").classList.contains("empty") && !isWide()) closePanel();
     else { linkMode = false; linkFrom = null; linkPort = null; render(); }
     return;
   }
   if (ev.target.matches("input,textarea,select")) return;
+  if (overview) return;
   if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "z") { ev.preventDefault(); undo(); return; }
   if (ev.key === "Delete" || ev.key === "Backspace") $("btn-del").click();
   if (ev.key.toLowerCase() === "e" && selected && selected.type !== "input") openPanel(selected);
@@ -1408,6 +1475,173 @@ $("d-example").onclick = async () => {
   $("menu").classList.add("hidden");
 };
 
+// ---------- Gesamtansicht: alle Ebenen aufgeklappt ----------
+// Jeder Baustein mit Unterebene wird zu einem Container, in dem sein Inhalt (Eingänge, Schritte, Ausgänge)
+// liegt. Der Platz dafür wird im umgebenden Ablauf geschaffen, die Verbindungen laufen vom Ausgang
+// des einen Bausteins zum Eingang des nächsten. Nur Ansicht, bearbeitet wird in den Ebenen.
+
+const OV = { PAD: 28, HEAD: 38, GAP: 24 };
+const extOf = (it) => (SHAPES[it.shape] && SHAPES[it.shape].outside ? 38 : 0);
+
+function layoutLevel(parentId, depth) {
+  const raw = doc.nodes.filter((n) => n.parent === parentId).concat(inputsFor(parentId));
+  const items = raw.map((n) => Object.assign({}, n, { level: parentId, depth }));
+  const lanes = items.filter((i) => i.shape === "lane");
+  const members = new Map(lanes.map((l) => [l.id, items.filter((i) => i.shape !== "lane"
+    && i.x + i.w / 2 >= l.x && i.x + i.w / 2 <= l.x + l.w
+    && i.y + i.h / 2 >= l.y && i.y + i.h / 2 <= l.y + l.h)]));
+
+  // Unterebenen rekursiv berechnen
+  const subs = new Map();
+  for (const it of items) {
+    if (it.shape === "lane" || !OPENABLE.has(it.shape) || depth >= MAX_DEPTH || !childCount(it.id)) continue;
+    const sub = layoutLevel(it.id, depth + 1);
+    subs.set(it.id, sub);
+    it.nw = Math.max(it.w, sub.w + 2 * OV.PAD);
+    it.nh = Math.max(it.h, sub.h + OV.HEAD + OV.PAD);
+  }
+
+  // Platz schaffen: nach rechts bzw. unten verschieben
+  const open = items.filter((i) => subs.has(i.id)).sort((a, b) => a.x - b.x || a.y - b.y);
+  const flow = items.filter((i) => i.shape !== "lane");
+  for (const E of open) {
+    const dw = E.nw - E.w, dh = E.nh - E.h;
+    for (const o of flow) {
+      if (o === E) continue;
+      const vOver = o.y < E.y + E.nh && o.y + o.h + extOf(o) > E.y;
+      const hOver = o.x < E.x + E.nw && o.x + o.w > E.x;
+      if (dw > 0 && o.x >= E.x + E.w - 1 && vOver) o.x += dw;
+      else if (dh > 0 && o.y >= E.y + E.h - 1 && hOver) o.y += dh;
+    }
+    E.w = E.nw; E.h = E.nh;
+  }
+
+  // Restliche Überlappungen auseinanderschieben
+  for (let pass = 0; pass < 60; pass++) {
+    let moved = false;
+    for (let i = 0; i < flow.length; i++) for (let j = i + 1; j < flow.length; j++) {
+      const a = flow[i], b = flow[j];
+      const ox = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
+      const oy = Math.min(a.y + a.h + extOf(a), b.y + b.h + extOf(b)) - Math.max(a.y, b.y);
+      if (ox > 0 && oy > 0) {
+        if (ox <= oy) { (a.x <= b.x ? b : a).x += ox + OV.GAP; }
+        else { (a.y <= b.y ? b : a).y += oy + OV.GAP; }
+        moved = true;
+      }
+    }
+    if (!moved) break;
+  }
+
+  // Bahnen um ihre Elemente herum neu aufspannen
+  for (const l of lanes) {
+    const mem = members.get(l.id);
+    if (!mem.length) continue;
+    const x0 = Math.min(...mem.map((m) => m.x)) - 24, y0 = Math.min(...mem.map((m) => m.y)) - 34;
+    const x1 = Math.max(...mem.map((m) => m.x + m.w)) + 24, y1 = Math.max(...mem.map((m) => m.y + m.h + extOf(m))) + 24;
+    l.x = x0; l.y = y0; l.w = x1 - x0; l.h = y1 - y0;
+  }
+
+  // Auf (0,0) normalisieren
+  const all = items;
+  const minX = all.length ? Math.min(...all.map((i) => i.x)) : 0;
+  const minY = all.length ? Math.min(...all.map((i) => i.y)) : 0;
+  all.forEach((i) => { i.x -= minX; i.y -= minY; });
+  const w = all.length ? Math.max(...all.map((i) => i.x + i.w)) : 0;
+  const h = all.length ? Math.max(...all.map((i) => i.y + i.h + extOf(i))) : 0;
+
+  // Zusammensetzen: Container + Inhalt (verschoben)
+  const out = [];
+  for (const it of items) {
+    it.z = it.shape === "lane" ? depth * 2 : 0;
+    if (subs.has(it.id)) {
+      const g = Object.assign({}, it, { shape: "group", depth: depth + 1, z: depth * 2 + 1, isGroup: true });
+      out.push(g);
+      for (const s of subs.get(it.id).items) {
+        out.push(Object.assign({}, s, { x: s.x + it.x + OV.PAD, y: s.y + it.y + OV.HEAD }));
+      }
+    } else out.push(it);
+  }
+  return { items: out, w, h };
+}
+
+function buildOverview() {
+  const lay = layoutLevel(null, 1);
+  const flat = new Map();
+  lay.items.forEach((i) => flat.set(i.id, i));
+  overviewData = { items: lay.items, flat, w: lay.w, h: lay.h };
+}
+
+function drawOv(n) {
+  const wide = n.shape === "lane" || n.shape === "group";
+  const g = el("g", { class: `node ${n.color} ${n.shape}`, transform: `translate(${n.x} ${n.y})` }, wide ? gLanes : gNodes);
+  g.dataset.id = n.id;
+  if (n.shape !== "lane") el("rect", { class: "hitbox", width: n.w, height: n.h, fill: "transparent" }, g);
+  buildShape(g, n);
+  drawLabel(g, n);
+  if (n.desc && !TEXT_IN.has(n.shape) && n.shape !== "group") el("title", {}, g).textContent = n.desc;
+}
+
+function renderOverview() {
+  buildOverview();
+  const { items, flat } = overviewData;
+  applyView();
+  gLanes.replaceChildren(); gNodes.replaceChildren(); gEdges.replaceChildren();
+
+  const wide = (i) => i.shape === "lane" || i.shape === "group";
+  items.filter(wide).sort((a, b) => a.z - b.z).forEach(drawOv);
+
+  const resolve = (e) => {
+    const a = (e.fp && flat.get(e.fp)) || flat.get(e.from);
+    const b = flat.get("in:" + e.id) || flat.get(e.to);
+    return a && b ? [a, b] : null;
+  };
+  planEdges(doc.edges, resolve).forEach(drawEdge);
+
+  // Ausgänge ohne Verbindung: offener Pfeil nach rechts
+  for (const o of items.filter((i) => i.shape === "out")) {
+    if (doc.edges.some((e) => e.fp === o.id)) continue;
+    const y = o.y + o.h / 2;
+    const g = el("g", { class: "edge dangling" }, gEdges);
+    el("path", { class: "line", d: `M ${o.x + o.w} ${y} L ${o.x + o.w + 60} ${y}`, "marker-end": "url(#arrow-accent)" }, g);
+  }
+
+  items.filter((i) => !wide(i)).forEach(drawOv);
+
+  const bc = $("breadcrumb");
+  bc.replaceChildren();
+  const s = document.createElement("span");
+  s.textContent = "Gesamtansicht (alle Ebenen)";
+  bc.appendChild(s);
+  $("levelbadge").textContent = "Gesamtansicht";
+  $("hint").textContent = "Nur Ansicht. Element antippen springt zu seiner Ebene.";
+  updateToolbar();
+}
+
+function jumpTo(id) {
+  const it = overviewData && overviewData.flat.get(id);
+  if (!it) return;
+  overview = false;
+  overviewData = null;
+  level = it.level;
+  selected = null;
+  linkMode = false; linkFrom = null; linkPort = null;
+  render();
+  fit();
+  if (it._edge) select({ type: "input", id: it._edge.id });
+  else if (realNode(id)) select({ type: "node", id });
+}
+
+function setOverview(on) {
+  if (on === overview) return;
+  closePanel();
+  selected = null;
+  linkMode = false; linkFrom = null; linkPort = null;
+  overview = on;
+  if (!on) overviewData = null;
+  render();
+  fit();
+}
+
 // ---------- Beispiel ----------
 // Ebene 1: Kunde -> Vertrieb -> Einkauf / Fertigungsleitung (Vertrieb hat drei Ausgänge, einer noch offen)
 // Ebene 2 (in Vertrieb): Eingang "Anfrage" von oben, Entscheidungen, Aufgaben, drei Ausgänge nach oben
@@ -1449,13 +1683,6 @@ function exampleDoc() {
     ],
   };
 }
-
-// Auf breiten Bildschirmen schiebt eine offene Seitenleiste die Zeichenfläche zur Seite
-const sheetEls = ["panel", "palette", "menu"].map($);
-const syncSheets = () =>
-  document.body.classList.toggle("side-open", sheetEls.some((s) => !s.classList.contains("hidden")));
-const sheetObserver = new MutationObserver(syncSheets);
-sheetEls.forEach((s) => sheetObserver.observe(s, { attributes: true, attributeFilter: ["class"] }));
 
 window.addEventListener("resize", () => applyView());
 load();

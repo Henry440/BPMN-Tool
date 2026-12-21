@@ -18,126 +18,126 @@
   </header>
 
   <div id="toolbar">
-    <button id="btn-add">▭ Baustein</button>
-    <button id="btn-dec">◇ Entscheidung</button>
-    <button id="btn-bpmn">⊕ BPMN</button>
-    <button id="btn-out" hidden>⇥ Ausgang</button>
     <button id="btn-link">Verbinden</button>
     <button id="btn-edit">Bearbeiten</button>
     <button id="btn-open">Öffnen ↓</button>
     <button id="btn-del">Löschen</button>
     <button id="btn-fit">Alles zeigen</button>
+    <button id="btn-all" title="Alle Ebenen aufgeklappt in einer Ansicht">⤢ Alles aufklappen</button>
   </div>
 
-  <main id="stage">
-    <svg id="canvas" xmlns="http://www.w3.org/2000/svg">
-      <defs>
-        <pattern id="grid-minor" width="20" height="20" patternUnits="userSpaceOnUse">
-          <path d="M 20 0 L 0 0 0 20" fill="none" stroke="#12263a" stroke-width="1"/>
-        </pattern>
-        <pattern id="grid-major" width="100" height="100" patternUnits="userSpaceOnUse">
-          <path d="M 100 0 L 0 0 0 100" fill="none" stroke="#1a3550" stroke-width="1"/>
-        </pattern>
-        <!-- Sequenzfluss: gefüllte Spitze -->
-        <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5"
-                markerWidth="8" markerHeight="8" orient="auto">
-          <path d="M 0 0 L 10 5 L 0 10 z" fill="#e8f1fa"/>
-        </marker>
-        <!-- Nachrichtenfluss: offene Spitze, Kreis am Anfang -->
-        <marker id="arrow-open" viewBox="0 0 10 10" refX="9" refY="5"
-                markerWidth="9" markerHeight="9" orient="auto">
-          <path d="M 1 1 L 9 5 L 1 9" fill="none" stroke="#e8f1fa" stroke-width="1.4"/>
-        </marker>
-        <marker id="dot-open" viewBox="0 0 10 10" refX="5" refY="5"
-                markerWidth="8" markerHeight="8" orient="auto">
-          <circle cx="5" cy="5" r="3.5" fill="#0a1420" stroke="#e8f1fa" stroke-width="1.4"/>
-        </marker>
-        <!-- Ausgang ohne Ziel -->
-        <marker id="arrow-accent" viewBox="0 0 10 10" refX="9" refY="5"
-                markerWidth="8" markerHeight="8" orient="auto">
-          <path d="M 0 0 L 10 5 L 0 10 z" fill="#5fd4a0"/>
-        </marker>
-      </defs>
-      <g id="world">
-        <rect x="-20000" y="-20000" width="40000" height="40000" fill="url(#grid-minor)"/>
-        <rect x="-20000" y="-20000" width="40000" height="40000" fill="url(#grid-major)"/>
-        <g id="lanes"></g>
-        <g id="edges"></g>
-        <g id="nodes"></g>
-      </g>
-    </svg>
-    <div id="levelbadge"></div>
-    <div id="hint"></div>
-  </main>
+  <div id="workspace">
+    <aside id="elements" aria-label="Elemente">
+      <div id="pal-body"></div>
+    </aside>
 
-  <aside id="panel" class="sheet hidden">
-    <h3 id="p-head">Baustein</h3>
-    <label><span id="l-title">Titel</span>
-      <input id="f-title" type="text" autocomplete="off">
-    </label>
-    <div id="grp-node">
-      <label>Beschreibung
-        <textarea id="f-desc" rows="2"></textarea>
-      </label>
-      <div class="two">
-        <label>Form
-          <select id="f-shape"></select>
-        </label>
-        <label id="grp-kind">Typ
-          <select id="f-kind"></select>
-        </label>
-      </div>
-      <label>Farbe
-        <select id="f-color">
-          <option value="blue">Dunkelblau</option>
-          <option value="green">Dunkelgrün</option>
-          <option value="gray">Grau</option>
-          <option value="orange">Orange</option>
-          <option value="red">Dunkelrot</option>
-        </select>
-      </label>
-    </div>
-    <div id="grp-edge">
-      <label>Art der Verbindung
-        <select id="f-ekind">
-          <option value="seq">Sequenzfluss (Pfeil)</option>
-          <option value="msg">Nachrichtenfluss (gestrichelt)</option>
-          <option value="assoc">Assoziation (gepunktet)</option>
-        </select>
-      </label>
-      <div class="two">
-        <label>Austritt
-          <select id="f-sp">
-            <option value="">automatisch</option>
-            <option value="t">oben</option>
-            <option value="r">rechts</option>
-            <option value="b">unten</option>
-            <option value="l">links</option>
-          </select>
-        </label>
-        <label>Eintritt
-          <select id="f-tp">
-            <option value="">automatisch</option>
-            <option value="t">oben</option>
-            <option value="r">rechts</option>
-            <option value="b">unten</option>
-            <option value="l">links</option>
-          </select>
-        </label>
-      </div>
-      <button id="f-rev" type="button">Richtung umkehren</button>
-    </div>
-    <p class="note-small">Änderungen werden sofort übernommen.</p>
-    <div class="row">
-      <button id="f-done" class="primary">Fertig</button>
-    </div>
-  </aside>
+    <main id="stage">
+      <svg id="canvas" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <pattern id="grid-minor" width="20" height="20" patternUnits="userSpaceOnUse">
+            <path d="M 20 0 L 0 0 0 20" fill="none" stroke="#12263a" stroke-width="1"/>
+          </pattern>
+          <pattern id="grid-major" width="100" height="100" patternUnits="userSpaceOnUse">
+            <path d="M 100 0 L 0 0 0 100" fill="none" stroke="#1a3550" stroke-width="1"/>
+          </pattern>
+          <!-- Sequenzfluss: gefüllte Spitze -->
+          <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5"
+                  markerWidth="8" markerHeight="8" orient="auto">
+            <path d="M 0 0 L 10 5 L 0 10 z" fill="#e8f1fa"/>
+          </marker>
+          <!-- Nachrichtenfluss: offene Spitze, Kreis am Anfang -->
+          <marker id="arrow-open" viewBox="0 0 10 10" refX="9" refY="5"
+                  markerWidth="9" markerHeight="9" orient="auto">
+            <path d="M 1 1 L 9 5 L 1 9" fill="none" stroke="#e8f1fa" stroke-width="1.4"/>
+          </marker>
+          <marker id="dot-open" viewBox="0 0 10 10" refX="5" refY="5"
+                  markerWidth="8" markerHeight="8" orient="auto">
+            <circle cx="5" cy="5" r="3.5" fill="#0a1420" stroke="#e8f1fa" stroke-width="1.4"/>
+          </marker>
+          <!-- Ausgang ohne Ziel -->
+          <marker id="arrow-accent" viewBox="0 0 10 10" refX="9" refY="5"
+                  markerWidth="8" markerHeight="8" orient="auto">
+            <path d="M 0 0 L 10 5 L 0 10 z" fill="#5fd4a0"/>
+          </marker>
+        </defs>
+        <g id="world">
+          <rect x="-20000" y="-20000" width="40000" height="40000" fill="url(#grid-minor)"/>
+          <rect x="-20000" y="-20000" width="40000" height="40000" fill="url(#grid-major)"/>
+          <g id="lanes"></g>
+          <g id="edges"></g>
+          <g id="nodes"></g>
+        </g>
+      </svg>
+      <div id="levelbadge"></div>
+      <div id="hint"></div>
+    </main>
 
-  <aside id="palette" class="sheet hidden">
-    <h3>Element hinzufügen</h3>
-    <div id="pal-body"></div>
-    <button id="pal-close">Schließen</button>
-  </aside>
+    <aside id="panel" class="empty" aria-label="Eigenschaften">
+      <p id="p-empty"></p>
+      <div id="p-form">
+        <h3 id="p-head">Baustein</h3>
+        <label><span id="l-title">Titel</span>
+          <input id="f-title" type="text" autocomplete="off">
+        </label>
+        <div id="grp-node">
+          <label>Beschreibung
+            <textarea id="f-desc" rows="2"></textarea>
+          </label>
+          <div class="two">
+            <label>Form
+              <select id="f-shape"></select>
+            </label>
+            <label id="grp-kind">Typ
+              <select id="f-kind"></select>
+            </label>
+          </div>
+          <label>Farbe
+            <select id="f-color">
+              <option value="blue">Dunkelblau</option>
+              <option value="green">Dunkelgrün</option>
+              <option value="gray">Grau</option>
+              <option value="orange">Orange</option>
+              <option value="red">Dunkelrot</option>
+            </select>
+          </label>
+        </div>
+        <div id="grp-edge">
+          <label>Art der Verbindung
+            <select id="f-ekind">
+              <option value="seq">Sequenzfluss (Pfeil)</option>
+              <option value="msg">Nachrichtenfluss (gestrichelt)</option>
+              <option value="assoc">Assoziation (gepunktet)</option>
+            </select>
+          </label>
+          <div class="two">
+            <label>Austritt
+              <select id="f-sp">
+                <option value="">automatisch</option>
+                <option value="t">oben</option>
+                <option value="r">rechts</option>
+                <option value="b">unten</option>
+                <option value="l">links</option>
+              </select>
+            </label>
+            <label>Eintritt
+              <select id="f-tp">
+                <option value="">automatisch</option>
+                <option value="t">oben</option>
+                <option value="r">rechts</option>
+                <option value="b">unten</option>
+                <option value="l">links</option>
+              </select>
+            </label>
+          </div>
+          <button id="f-rev" type="button">Richtung umkehren</button>
+        </div>
+        <p class="note-small">Änderungen werden sofort übernommen.</p>
+        <div class="row">
+          <button id="f-done" class="primary">Fertig</button>
+        </div>
+      </div>
+    </aside>
+  </div>
 
   <aside id="menu" class="sheet hidden">
     <h3>Versionen</h3>
